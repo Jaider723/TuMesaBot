@@ -99,10 +99,56 @@ async function desactivarProducto(id) {
   return rows[0];
 }
 
+/**
+ * Elimina físicamente un producto únicamente si no tiene pedidos históricos asociados.
+ * Excepción controlada al borrado lógico para depuración administrativa segura.
+ */
+async function eliminarProductoPermanente(id) {
+  await obtenerProductoPorId(id);
+
+  const { rows: historial } = await pool.query(
+    'SELECT 1 FROM detalle_pedido WHERE producto_id = $1 LIMIT 1;',
+    [id]
+  );
+
+  if (historial.length > 0) {
+    const error = new Error(
+      'No se puede eliminar definitivamente este producto porque tiene pedidos históricos asociados. Usa la opción Desactivar para ocultarlo del menú.'
+    );
+    error.status = 409;
+    throw error;
+  }
+
+  try {
+    const { rows } = await pool.query(
+      'DELETE FROM productos WHERE id = $1 RETURNING id, nombre;',
+      [id]
+    );
+
+    if (rows.length === 0) {
+      const error = new Error('Producto no encontrado');
+      error.status = 404;
+      throw error;
+    }
+
+    return rows[0];
+  } catch (error) {
+    if (error.code === '23503') {
+      const conflicto = new Error(
+        'No se puede eliminar definitivamente este producto porque tiene pedidos históricos asociados. Usa la opción Desactivar para ocultarlo del menú.'
+      );
+      conflicto.status = 409;
+      throw conflicto;
+    }
+    throw error;
+  }
+}
+
 module.exports = {
   listarProductos,
   obtenerProductoPorId,
   crearProducto,
   actualizarProducto,
-  desactivarProducto
+  desactivarProducto,
+  eliminarProductoPermanente
 };

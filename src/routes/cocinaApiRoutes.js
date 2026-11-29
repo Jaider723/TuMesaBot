@@ -192,6 +192,9 @@ router.patch('/mesas/:id/liberar', requireCocinaAuth, async (req, res, next) => 
 
     const mesa = await mesaService.liberarMesa(idParsed.data);
 
+    // Expulsar en tiempo real las conexiones Socket.IO activas de esa mesa
+    socketManager.desconectarMesa(mesa.id);
+
     return res.status(200).json({
       status: 'ok',
       mensaje: `Sesión de la Mesa #${mesa.numero} liberada. Los dispositivos anteriores deberán escanear el QR nuevamente.`,

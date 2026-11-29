@@ -80,6 +80,15 @@ const idParamSchema = z.coerce
   .int('El ID debe ser un número entero')
   .positive('El ID debe ser positivo');
 
+// Validación estricta Zod 4 para eliminación permanente dentro del rango INTEGER de PostgreSQL
+const idPositivoRangoSchema = z
+  .string()
+  .regex(/^[1-9]\d*$/, { error: 'El ID debe ser un número entero positivo' })
+  .transform(Number)
+  .refine((n) => Number.isSafeInteger(n) && n >= 1 && n <= 2147483647, {
+    error: 'El ID está fuera de rango válido'
+  });
+
 const productoCrearSchema = z.object({
   nombre: z.string().trim().min(1, 'El nombre es requerido').max(120, 'El nombre no puede superar 120 caracteres'),
   categoria: z.enum(['plato', 'bebida'], {
@@ -175,6 +184,27 @@ router.delete('/productos/:id', requireAdminAuth, async (req, res, next) => {
       status: 'ok',
       mensaje: 'Producto desactivado exitosamente',
       producto: productoDesactivado
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.delete('/productos/:id/permanente', requireAdminAuth, async (req, res, next) => {
+  try {
+    const idParsed = idPositivoRangoSchema.safeParse(req.params.id);
+    if (!idParsed.success) {
+      return res.status(400).json({
+        status: 'error',
+        error: formatearErrorZod(idParsed.error)
+      });
+    }
+
+    const producto = await menuService.eliminarProductoPermanente(idParsed.data);
+    return res.status(200).json({
+      status: 'ok',
+      mensaje: 'Producto eliminado permanentemente',
+      producto
     });
   } catch (error) {
     next(error);
