@@ -17,8 +17,10 @@ const state = {
   audioCtx: null,
   pedidos: [],
   alertas: [],
+  mesas: [],
   inFlightPedidos: new Set(),
-  inFlightAlertas: new Set()
+  inFlightAlertas: new Set(),
+  inFlightMesas: new Set()
 };
 
 // ==========================================
@@ -51,6 +53,8 @@ const elements = {
   sectionCountAlertas: document.getElementById('section-count-alertas'),
   alertasEmpty: document.getElementById('alertas-empty'),
   alertasList: document.getElementById('alertas-list'),
+  mesasLiberarEmpty: document.getElementById('mesas-liberar-empty'),
+  mesasLiberarList: document.getElementById('mesas-liberar-list'),
   sectionCountPedidos: document.getElementById('section-count-pedidos'),
   pedidosEmpty: document.getElementById('pedidos-empty'),
   pedidosList: document.getElementById('pedidos-list')
@@ -268,11 +272,14 @@ function limpiarEstadoYSalir({ mensajeError = '' } = {}) {
   state.estadoSyncPromise = null;
   state.pedidos = [];
   state.alertas = [];
+  state.mesas = [];
   state.inFlightPedidos.clear();
   state.inFlightAlertas.clear();
+  state.inFlightMesas.clear();
 
   renderPedidos();
   renderAlertas();
+  renderMesas();
 
   elements.cocinaView.classList.add('hidden');
   elements.loginView.classList.remove('hidden');
@@ -400,6 +407,10 @@ function ordenarAlertasRecientes(lista) {
   });
 }
 
+function ordenarMesasPorNumero(lista) {
+  return [...lista].sort((a, b) => Number(a.numero) - Number(b.numero));
+}
+
 /**
  * Consulta GET /api/cocina/estado evitando llamadas simultáneas duplicadas.
  */
@@ -420,10 +431,12 @@ async function cargarEstadoInicial({ mostrarErrorToast = true } = {}) {
 
       state.pedidos = ordenarPedidosFIFO(Array.isArray(data.pedidos) ? data.pedidos : []);
       state.alertas = ordenarAlertasRecientes(Array.isArray(data.alertas) ? data.alertas : []);
+      state.mesas = ordenarMesasPorNumero(Array.isArray(data.mesas) ? data.mesas : []);
       state.lastEstadoSyncAt = Date.now();
 
       renderPedidos();
       renderAlertas();
+      renderMesas();
     } catch (error) {
       if (mostrarErrorToast && error.status !== 401) {
         showToast(error.message || 'Error al cargar pedidos y alertas.', 'error');
@@ -816,6 +829,39 @@ function renderAlertas(highlightId = null) {
   });
 }
 
+/**
+ * Renderiza los chips/botones compactos de mesas activas para liberar su sesión.
+ */
+function renderMesas() {
+  if (!elements.mesasLiberarList || !elements.mesasLiberarEmpty) return;
+
+  elements.mesasLiberarList.replaceChildren();
+
+  if (state.mesas.length === 0) {
+    elements.mesasLiberarEmpty.classList.remove('hidden');
+    return;
+  }
+
+  elements.mesasLiberarEmpty.classList.add('hidden');
+
+  state.mesas.forEach((mesa) => {
+    const id = Number(mesa.id);
+    const enCurso = state.inFlightMesas.has(id);
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-slate-50 hover:bg-amber-50 hover:border-amber-300 hover:text-amber-900 active:bg-amber-100 text-slate-700 text-xs font-semibold transition disabled:opacity-50 disabled:cursor-not-allowed';
+    btn.disabled = enCurso;
+    btn.textContent = enCurso ? `Liberando #${mesa.numero}...` : `🔓 Liberar Mesa #${mesa.numero}`;
+
+    btn.addEventListener('click', () => {
+      liberarMesa(mesa, btn);
+    });
+
+    elements.mesasLiberarList.appendChild(btn);
+  });
+}
+
 // ==========================================
 // ACCIONES OPERATIVAS (PATCH CON DEDUPLICACIÓN)
 // ==========================================
@@ -894,6 +940,53 @@ async function marcarAlertaAtendida(alertaId, btn) {
     }
   } finally {
     state.inFlightAlertas.delete(id);
+  }
+}
+
+/**
+ * Libera las sesiones activas de una mesa al terminar un turno (PATCH /api/cocina/mesas/:id/liberar).
+ */
+async function liberarMesa(mesa, btn) {
+  const id = Number(mesa.id);
+  if (state.inFlightMesas.has(id)) return;
+
+  const confirmacion = window.confirm(
+    `¿Liberar la sesión de la Mesa #${mesa.numero}? Los clientes anteriores perderán acceso hasta volver a escanear el QR.`
+  );
+  if (!confirmacion) return;
+
+  state.inFlightMesas.add(id);
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = `Liberando #${mesa.numero}...`;
+  }
+
+  try {
+    const res = await apiFetch(`/api/cocina/mesas/${id}/liberar`, {
+      method: 'PATCH'
+    });
+
+    if (res.mesa && res.mesa.id) {
+      state.mesas = state.mesas.map((m) =>
+        Number(m.id) === Number(res.mesa.id)
+          ? { ...m, sesion_version: res.mesa.sesion_version }
+          : m
+      );
+    }
+
+    showToast(res.mensaje || `Sesión de la Mesa #${mesa.numero} liberada.`, 'success');
+  } catch (error) {
+    if (error.status !== 401) {
+      showToast(error.message || 'No se pudo liberar la sesión de la mesa.', 'error');
+      if (error.status === 404) {
+        await cargarEstadoInicial({ mostrarErrorToast: false });
+      }
+    }
+  } finally {
+    state.inFlightMesas.delete(id);
+    if (state.isAuthenticated) {
+      renderMesas();
+    }
   }
 }
 
