@@ -427,6 +427,14 @@ function renderProducts(productos) {
       tdAcciones.appendChild(btnReactivar);
     }
 
+    // Botón Eliminar permanente (claramente diferenciado de Desactivar)
+    const btnEliminar = document.createElement('button');
+    btnEliminar.type = 'button';
+    btnEliminar.className = 'text-xs font-semibold text-rose-700 hover:text-white border border-rose-300 bg-white hover:bg-rose-600 px-2 py-1 rounded transition disabled:opacity-50 disabled:cursor-not-allowed';
+    btnEliminar.textContent = 'Eliminar';
+    btnEliminar.onclick = () => deleteProductPermanently(prod.id, prod.nombre, btnEliminar);
+    tdAcciones.appendChild(btnEliminar);
+
     tr.appendChild(tdNombre);
     tr.appendChild(tdCategoria);
     tr.appendChild(tdPrecio);
@@ -600,6 +608,40 @@ async function reactivateProduct(id, nombre) {
     await loadProducts();
   } catch (error) {
     showToast(error.message || 'Error al reactivar el producto.', 'error');
+  }
+}
+
+/**
+ * Elimina definitivamente un producto sin historial de pedidos (DELETE /api/admin/productos/:id/permanente).
+ */
+async function deleteProductPermanently(id, nombre, btn) {
+  if (btn && btn.disabled) return;
+
+  const confirmacion = window.confirm(
+    `¿Eliminar permanentemente "${nombre}"? Esta acción no se puede deshacer. (Si el producto tiene pedidos históricos, el sistema te indicará que solo puede desactivarse).`
+  );
+  if (!confirmacion) return;
+
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Eliminando...';
+  }
+
+  try {
+    const res = await apiFetch(`/api/admin/productos/${id}/permanente`, {
+      method: 'DELETE'
+    });
+    showToast(res.mensaje || 'Producto eliminado permanentemente.', 'success');
+    if (state.editingProductId === id) {
+      cancelEditProduct();
+    }
+    await loadProducts();
+  } catch (error) {
+    showToast(error.message || 'No se pudo eliminar el producto.', 'error');
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = 'Eliminar';
+    }
   }
 }
 
