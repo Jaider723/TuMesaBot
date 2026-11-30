@@ -89,4 +89,8 @@ router.get('/error-sesion', (req, res) => {
   return res.status(403).sendFile(path.join(__dirname, '../../public/error-sesion.html'));
 });
 
+router.get('/privacidad', (req, res) => {
+  res.sendFile(path.join(__dirname, '../../public/privacidad.html'));
+});
+
 module.exports = router;
