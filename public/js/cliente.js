@@ -21,7 +21,9 @@ const state = {
   meseroCooldownUntil: 0,
   meseroTimerId: null,
   activeSummaryCard: null,
-  activeDisambiguationGroups: []
+  activeDisambiguationGroups: [],
+  socket: null,
+  notifiedReadyOrders: new Set()
 };
 
 // Formateador de moneda para Pesos Colombianos (COP)
@@ -101,6 +103,10 @@ async function apiFetch(endpoint, options = {}) {
 
   // Cualquier rechazo 403 invalida la sesión de mesa y redirige a la vista de error
   if (response.status === 403) {
+    if (state.socket) {
+      state.socket.disconnect();
+      state.socket = null;
+    }
     window.location.replace('/error-sesion');
     throw new Error('Sesión de mesa inválida o expirada.');
   }
@@ -1077,6 +1083,75 @@ function renderizarBurbujaPedidoConfirmado(pedido) {
   agregarBurbujaBot(wrapper, { anchoCompleto: true });
 }
 
+/**
+ * Renderiza en el chat una burbuja destacada verde esmeralda cuando un pedido está listo.
+ */
+function renderizarBurbujaPedidoListo(payload) {
+  const wrapper = document.createElement('div');
+  wrapper.className = 'bg-emerald-50 border border-emerald-300 rounded-xl p-3 space-y-2';
+
+  const header = document.createElement('div');
+  header.className = 'flex items-center justify-between gap-2 flex-wrap';
+
+  const title = document.createElement('h3');
+  title.className = 'text-sm font-extrabold text-emerald-900 flex items-center gap-1.5';
+  title.textContent = `🍽️ ¡Pedido #${payload.pedidoId} listo!`;
+
+  const statusBadge = document.createElement('span');
+  statusBadge.className = 'px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[11px] font-bold whitespace-nowrap';
+  statusBadge.textContent = 'Listo para servir';
+
+  header.appendChild(title);
+  header.appendChild(statusBadge);
+
+  const msgEl = document.createElement('p');
+  msgEl.className = 'text-sm text-emerald-950 font-medium leading-relaxed break-words whitespace-pre-line';
+  msgEl.textContent =
+    payload.mensaje || 'Tu pedido ya salió de cocina y un mesero lo llevará a tu mesa en breve.';
+
+  wrapper.appendChild(header);
+  wrapper.appendChild(msgEl);
+
+  agregarBurbujaBot(wrapper, { anchoCompleto: true });
+}
+
+/**
+ * Conecta Socket.IO usando el canal 'cliente' para escuchar alertas en tiempo real de pedido listo.
+ */
+function conectarSocketCliente() {
+  if (typeof window.io !== 'function') return;
+
+  if (state.socket) {
+    state.socket.disconnect();
+    state.socket = null;
+  }
+
+  const socket = window.io({
+    withCredentials: true,
+    auth: { canal: 'cliente' }
+  });
+
+  state.socket = socket;
+
+  socket.on('pedido_listo', (payload) => {
+    if (!payload || !payload.pedidoId) return;
+    const pedidoId = Number(payload.pedidoId);
+    if (state.notifiedReadyOrders.has(pedidoId)) return;
+
+    state.notifiedReadyOrders.add(pedidoId);
+    renderizarBurbujaPedidoListo(payload);
+  });
+
+  socket.on('connect_error', (err) => {
+    if (err && err.message === 'No autorizado') {
+      socket.disconnect();
+      if (state.socket === socket) {
+        state.socket = null;
+      }
+    }
+  });
+}
+
 // ==========================================
 // ACCIONES PRINCIPALES Y COMUNICACIÓN API
 // ==========================================
@@ -1103,6 +1178,9 @@ async function inicializarSesion() {
     // Burbuja 2: Menú completo interactivo
     setSendingState(false);
     mostrarBurbujaMenu();
+
+    // Conectar Socket.IO en tiempo real una vez validada la sesión de mesa
+    conectarSocketCliente();
   } catch (error) {
     // Si no fue 403 (que ya redirigió), mostrar error amigable de red/servidor
     if (error.message !== 'Sesión de mesa inválida o expirada.') {
