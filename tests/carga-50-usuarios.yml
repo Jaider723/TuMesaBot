@@ -1,0 +1,59 @@
+# Prueba de Carga y Rendimiento (RNF-02, RNF-04, RNF-05) — Tu Mesa Bot
+# Ejecutar previa configuración de MESA_TOKEN (y opcional MESA_NUMERO=1):
+#   npx artillery run tests/carga-50-usuarios.yml --output docs/resultado-carga.json
+# Contra Render:
+#   npx artillery run tests/carga-50-usuarios.yml --target https://TU-APP.onrender.com --output docs/resultado-carga-render.json
+
+config:
+  target: "http://localhost:3000"
+  processor: "./artillery-processor.js"
+  http:
+    timeout: 10
+    pool: 50
+  phases:
+    - duration: 10
+      arrivalCount: 50
+      name: "RNF-04: 50 usuarios concurrentes en ventana de 10s"
+  plugins:
+    ensure: {}
+  ensure:
+    thresholds:
+      - "http.response_time.p95": 2000
+    maxErrorRate: 0
+
+scenarios:
+  - name: "Flujo completo del comensal (QR -> Menú -> Bot -> Pedido)"
+    weight: 90
+    beforeScenario: "inicializarEscenario"
+    flow:
+      - get:
+          url: "/mesa/{{ mesaNumero }}?token={{ mesaToken }}"
+          beforeRequest: "exigirTokenMesa"
+          afterResponse: "validarAccesoQR"
+      - get:
+          url: "/api/cliente/sesion"
+          afterResponse: "validarSesionCliente"
+      - post:
+          url: "/api/cliente/bot/mensaje"
+          json:
+            mensaje: "Quiero 2 hamburguesas artesanales sin cebolla y 1 limonada de coco con poco hielo"
+            carritoActual: []
+          capture:
+            - json: "$.carritoActualizado"
+              as: "carritoActualizado"
+          afterResponse: "prepararPedidoDesdeCarrito"
+      - post:
+          url: "/api/cliente/pedidos"
+          beforeRequest: "inyectarBodyPedido"
+          afterResponse: "validarPedidoRegistrado"
+
+  - name: "Seguridad y aislamiento de sesión (RNF-05)"
+    weight: 10
+    beforeScenario: "inicializarEscenario"
+    flow:
+      - get:
+          url: "/mesa/99?token=token_falso"
+          afterResponse: "validarRespuesta403"
+      - get:
+          url: "/chat"
+          afterResponse: "validarRespuesta403"
