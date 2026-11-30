@@ -2,7 +2,7 @@
 const crypto = require('crypto');
 const pool = require('./pool');
 
-// Catálogo semilla original compatible con initDb.js y pruebas Artillery
+// Catálogo semilla para pruebas y sustentación (7 productos)
 const PRODUCTOS_SEMILLA = [
   {
     nombre: 'Bandeja Paisa Tradicional',
@@ -17,6 +17,13 @@ const PRODUCTOS_SEMILLA = [
     descripcion: 'Carne de res 180g a la parrilla, tocineta ahumada, queso cheddar fundido, lechuga, tomate y salsa de la casa en pan brioche.',
     precio: 22000.00,
     tiempo_preparacion: 15
+  },
+  {
+    nombre: 'Hamburguesa doble',
+    categoria: 'plato',
+    descripcion: 'Doble queso cheddar, pepinillos, pan brioche, doble carne 100% angus.',
+    precio: 28000.00,
+    tiempo_preparacion: 9
   },
   {
     nombre: 'Ajiaco Santafereño',
@@ -52,7 +59,7 @@ function mostrarUsoYAborta() {
   console.error('\n⚠️  ACCIÓN PROTEGIDA: Este script truncará y restaurará tablas de PostgreSQL.');
   console.error('Debes confirmar explícitamente pasando la bandera --confirm.\n');
   console.error('Modos disponibles:');
-  console.error('  1) Reinicio completo (recrea 3 mesas con nuevos QRs y 6 productos semilla):');
+  console.error(`  1) Reinicio completo (recrea 3 mesas con nuevos QRs y ${PRODUCTOS_SEMILLA.length} productos semilla):`);
   console.error('     npm run db:reset -- --confirm\n');
   console.error('  2) Reinicio conservando QRs impresos (mantiene mesas y tokens, reinicia sesion_version=1):');
   console.error('     npm run db:reset:keep-qr\n');
@@ -119,7 +126,7 @@ async function resetDb() {
     console.log(`   - Productos semilla restaurados: ${PRODUCTOS_SEMILLA.length}\n`);
   } catch (error) {
     if (client) {
-      await client.query('ROLLBACK').catch(() => {});
+      await client.query('ROLLBACK').catch(() => { });
     }
     console.error('❌ Error durante la restauración de la base de datos:', error);
     process.exitCode = 1;
